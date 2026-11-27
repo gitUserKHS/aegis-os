@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=파일 관리자
+Exec=pcmanfm /home/aegis
+Icon=/usr/share/pixmaps/aegis-files.png
+Categories=System;

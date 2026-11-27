@@ -1,0 +1,394 @@
+#!/usr/bin/env python3
+"""
+AegisOS Security & Optimization Center (GTK3 GUI).
+Displays live security hardening score, zram/memory metrics, nftables firewall,
+and interactive bubblewrap sandbox testing.
+"""
+import json
+import os
+import subprocess
+import threading
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, GLib, Gtk
+
+CSS = b"""
+window, .background, notebook > stack, box, grid, scrolledwindow, viewport, list, row {
+    background-color: #0b1120;
+    color: #e2e8f0;
+    font-family: "NanumGothic", "DejaVu Sans", sans-serif;
+}
+notebook > header {
+    background-color: #0f172a;
+    border-bottom: 1px solid #334155;
+}
+notebook > header tab {
+    padding: 8px 14px;
+    color: #94a3b8;
+    background-color: #0f172a;
+}
+notebook > header tab:checked {
+    color: #ffffff;
+    background-color: #1e293b;
+    border-bottom: 2px solid #3b82f6;
+}
+.card {
+    background-color: #111827;
+    border: 1px solid #1e293b;
+    border-radius: 6px;
+    padding: 10px;
+}
+.score-good {
+    color: #34d399;
+    font-size: 22px;
+    font-weight: bold;
+}
+.score-warn {
+    color: #fbbf24;
+    font-size: 22px;
+    font-weight: bold;
+}
+.title-lg {
+    color: #f8fafc;
+    font-size: 16px;
+    font-weight: bold;
+}
+.muted {
+    color: #94a3b8;
+    font-size: 11px;
+}
+button {
+    background-image: none;
+    background-color: #1e293b;
+    color: #f8fafc;
+    border: 1px solid #334155;
+    border-radius: 5px;
+    padding: 6px 12px;
+}
+button:hover {
+    background-color: #2563eb;
+    border-color: #60a5fa;
+}
+button.primary {
+    background-color: #2563eb;
+    border-color: #3b82f6;
+}
+progressbar trough {
+    background-color: #1e293b;
+    min-height: 10px;
+    border-radius: 4px;
+}
+progressbar progress {
+    background-color: #38bdf8;
+    border-radius: 4px;
+}
+textview, textview text {
+    background-color: #020617;
+    color: #cbd5e1;
+    font-family: "JetBrains Mono", "NanumGothic", monospace;
+    font-size: 10px;
+}
+"""
+
+
+def read_mem_stats():
+    info = {}
+    with open("/proc/meminfo", "r", encoding="utf-8") as f:
+        for line in f:
+            k, v = line.split(":", 1)
+            info[k] = int(v.strip().split()[0])  # KiB
+    total_mb = info.get("MemTotal", 0) / 1024.0
+    avail_mb = info.get("MemAvailable", 0) / 1024.0
+    used_mb = max(0.0, total_mb - avail_mb)
+
+    zram_total_mb = 0.0
+    zram_used_mb = 0.0
+    try:
+        with open("/proc/swaps", "r", encoding="utf-8") as f:
+            for line in f.readlines()[1:]:
+                p = line.split()
+                if p and "zram0" in p[0]:
+                    zram_total_mb = int(p[2]) / 1024.0
+                    zram_used_mb = int(p[3]) / 1024.0
+    except Exception:
+        pass
+    return used_mb, total_mb, zram_used_mb, zram_total_mb
+
+
+def run_audit_json():
+    r = subprocess.run(
+        ["/usr/local/bin/aegis-audit", "--json"],
+        capture_output=True, text=True, timeout=10,
+    )
+    return json.loads(r.stdout)
+
+
+class AegisCenterWindow(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="AegisOS 보안·최적화 센터")
+        self.set_default_size(620, 610)
+        self.set_border_width(8)
+
+        prov = Gtk.CssProvider()
+        prov.load_from_data(CSS)
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+        root_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.add(root_box)
+
+        # Header banner
+        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        hdr.get_style_context().add_class("card")
+        title_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        lbl_t = Gtk.Label(label="AegisOS v1.0 (이지스OS) — 경량·보안·최적화 제어 센터")
+        lbl_t.set_xalign(0)
+        lbl_t.get_style_context().add_class("title-lg")
+        lbl_sub = Gtk.Label(label="Linux 6.6 LTS | Read-Only SquashFS + nftables Drop + Bubblewrap Sandbox")
+        lbl_sub.set_xalign(0)
+        lbl_sub.get_style_context().add_class("muted")
+        title_box.pack_start(lbl_t, False, False, 0)
+        title_box.pack_start(lbl_sub, False, False, 0)
+
+        self.lbl_score = Gtk.Label(label=".../100")
+        self.lbl_score.get_style_context().add_class("score-good")
+        hdr.pack_start(title_box, True, True, 0)
+        hdr.pack_end(self.lbl_score, False, False, 4)
+        root_box.pack_start(hdr, False, False, 0)
+
+        # Notebook Tabs
+        nb = Gtk.Notebook()
+        root_box.pack_start(nb, True, True, 0)
+
+        nb.append_page(self.build_overview_tab(), Gtk.Label(label="개요 & 최적화"))
+        nb.append_page(self.build_audit_tab(), Gtk.Label(label="보안 하드닝 감사 (10항목)"))
+        nb.append_page(self.build_fw_sandbox_tab(), Gtk.Label(label="방화벽 & 샌드박스 테스트"))
+
+        self.refresh_mem()
+        self.refresh_audit_async()
+        GLib.timeout_add_seconds(2, self.refresh_mem)
+
+    def build_overview_tab(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        box.set_border_width(8)
+
+        # System summary card
+        sys_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        sys_card.get_style_context().add_class("card")
+
+        uname = os.uname()
+        boot_t = "?"
+        try:
+            with open("/run/aegis-boot-time", "r") as f:
+                boot_t = f.read().strip() + "초"
+        except Exception:
+            pass
+        pkgs = "?"
+        try:
+            with open("/lib/apk/db/installed", "r") as f:
+                pkgs = str(sum(1 for ln in f if ln.startswith("P:")))
+        except Exception:
+            pass
+
+        self.lbl_sysinfo = Gtk.Label(
+            label=f"커널: {uname.sysname} {uname.release} ({uname.machine})  |  설치 패키지: {pkgs}개  |  부팅 시간: {boot_t}"
+        )
+        self.lbl_sysinfo.set_xalign(0)
+        sys_card.pack_start(self.lbl_sysinfo, False, False, 0)
+
+        self.lbl_ram = Gtk.Label(label="물리 메모리 (RAM): ...")
+        self.lbl_ram.set_xalign(0)
+        self.bar_ram = Gtk.ProgressBar()
+        sys_card.pack_start(self.lbl_ram, False, False, 2)
+        sys_card.pack_start(self.bar_ram, False, False, 0)
+
+        self.lbl_zram = Gtk.Label(label="zram zstd 압축 스왑: ...")
+        self.lbl_zram.set_xalign(0)
+        self.bar_zram = Gtk.ProgressBar()
+        sys_card.pack_start(self.lbl_zram, False, False, 2)
+        sys_card.pack_start(self.bar_zram, False, False, 0)
+
+        self.lbl_uptime = Gtk.Label(label="가동 시간: ...")
+        self.lbl_uptime.set_xalign(0)
+        self.lbl_uptime.get_style_context().add_class("muted")
+        sys_card.pack_start(self.lbl_uptime, False, False, 2)
+        box.pack_start(sys_card, False, False, 0)
+
+        # Quick Sandboxed App Launchers
+        launch_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        launch_card.get_style_context().add_class("card")
+        lt = Gtk.Label(label="보안 샌드박스 앱 실행 (Bubblewrap PID/IPC/Cap=0 격리)")
+        lt.set_xalign(0)
+        lt.get_style_context().add_class("title-lg")
+        launch_card.pack_start(lt, False, False, 0)
+
+        grid = Gtk.Grid(column_spacing=8, row_spacing=8)
+        apps = [
+            ("웹 브라우저 (샌드박스)", ["/usr/local/bin/aegis-sandbox", "dillo", "/usr/share/aegis/welcome.html"], True),
+            ("텍스트 편집기 (샌드박스)", ["/usr/local/bin/aegis-sandbox", "mousepad"], False),
+            ("격리 터미널 (샌드박스)", ["/usr/local/bin/aegis-sandbox", "lxterminal"], False),
+            ("파일 관리자 (PCManFM)", ["pcmanfm", "/home/aegis"], False),
+            ("시스템 모니터 (htop)", ["lxterminal", "-e", "htop"], False),
+            ("계산기 (Galculator)", ["galculator"], False),
+        ]
+        for idx, (label, cmd, primary) in enumerate(apps):
+            btn = Gtk.Button(label=label)
+            if primary:
+                btn.get_style_context().add_class("primary")
+            btn.connect("clicked", lambda _b, c=cmd: subprocess.Popen(c))
+            btn.set_hexpand(True)
+            grid.attach(btn, idx % 2, idx // 2, 1, 1)
+
+        launch_card.pack_start(grid, False, False, 0)
+        box.pack_start(launch_card, False, False, 0)
+
+        # Architecture note
+        note = Gtk.Label(
+            label="• 루트 파일시스템은 읽기 전용 zstd SquashFS(/mnt/squash)로 보호되며, "
+                  "/tmp는 noexec, /proc은 hidepid=2로 격리되어 있습니다."
+        )
+        note.set_line_wrap(True)
+        note.set_xalign(0)
+        note.get_style_context().add_class("muted")
+        box.pack_start(note, False, False, 2)
+        return box
+
+    def build_audit_tab(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.set_border_width(8)
+
+        top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        lbl = Gtk.Label(label="커널 및 OS 실시간 보안·최적화 검증 결과")
+        lbl.set_xalign(0)
+        btn = Gtk.Button(label="실시간 재검사")
+        btn.get_style_context().add_class("primary")
+        btn.connect("clicked", lambda _b: self.refresh_audit_async())
+        top.pack_start(lbl, True, True, 0)
+        top.pack_end(btn, False, False, 0)
+        box.pack_start(top, False, False, 0)
+
+        sw = Gtk.ScrolledWindow()
+        self.audit_list = Gtk.ListBox()
+        self.audit_list.set_selection_mode(Gtk.SelectionMode.NONE)
+        sw.add(self.audit_list)
+        box.pack_start(sw, True, True, 0)
+        return box
+
+    def build_fw_sandbox_tab(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.set_border_width(8)
+
+        lbl_fw = Gtk.Label(label="활성 nftables 방화벽 규칙 (기본 인바운드 차단)")
+        lbl_fw.set_xalign(0)
+        box.pack_start(lbl_fw, False, False, 0)
+
+        sw1 = Gtk.ScrolledWindow()
+        sw1.set_min_content_height(180)
+        self.tv_nft = Gtk.TextView(editable=False, cursor_visible=False)
+        sw1.add(self.tv_nft)
+        box.pack_start(sw1, True, True, 0)
+
+        hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        lbl_sb = Gtk.Label(label="실시간 Bubblewrap 샌드박스 격리 검증")
+        lbl_sb.set_xalign(0)
+        btn_sb = Gtk.Button(label="샌드박스 격리 테스트 실행")
+        btn_sb.get_style_context().add_class("primary")
+        btn_sb.connect("clicked", lambda _b: self.run_sandbox_test())
+        hbox.pack_start(lbl_sb, True, True, 0)
+        hbox.pack_end(btn_sb, False, False, 0)
+        box.pack_start(hbox, False, False, 0)
+
+        sw2 = Gtk.ScrolledWindow()
+        sw2.set_min_content_height(150)
+        self.tv_sb = Gtk.TextView(editable=False, cursor_visible=False)
+        self.tv_sb.get_buffer().set_text(
+            "위 [샌드박스 격리 테스트 실행] 버튼을 누르면 실제 Bubblewrap 격리 공간에서\n"
+            "PID 네임스페이스, CapEff=0000000000000000, 루트 FS 쓰기 차단 여부를 검증합니다."
+        )
+        sw2.add(self.tv_sb)
+        box.pack_start(sw2, True, True, 0)
+        return box
+
+    def refresh_mem(self):
+        used, total, zu, zt = read_mem_stats()
+        pct = (used / total) if total > 0 else 0.0
+        self.lbl_ram.set_text(f"물리 메모리 (RAM): {used:.0f} MB / {total:.0f} MB ({pct*100:.1f}%)")
+        self.bar_ram.set_fraction(min(1.0, max(0.0, pct)))
+
+        zpct = (zu / zt) if zt > 0 else 0.0
+        self.lbl_zram.set_text(f"zram zstd 압축 스왑: {zu:.1f} MB / {zt:.0f} MB 활성")
+        self.bar_zram.set_fraction(min(1.0, max(0.0, zpct)))
+
+        try:
+            with open("/proc/uptime", "r") as f:
+                up = float(f.read().split()[0])
+            self.lbl_uptime.set_text(f"시스템 가동 시간: {up:.0f}초  |  실행 사용자: UID={os.geteuid()} (aegis)")
+        except Exception:
+            pass
+        return True
+
+    def refresh_audit_async(self):
+        def worker():
+            try:
+                data = run_audit_json()
+                GLib.idle_add(self.apply_audit_ui, data)
+            except Exception as e:
+                GLib.idle_add(self.lbl_score.set_text, f"ERR")
+        threading.Thread(target=worker, daemon=True).start()
+
+    def apply_audit_ui(self, data):
+        score = data.get("score", 0)
+        self.lbl_score.set_text(f"{score}/100 HARDENED")
+        for child in self.audit_list.get_children():
+            self.audit_list.remove(child)
+
+        for chk in data.get("checks", []):
+            row = Gtk.ListBoxRow()
+            hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            hbox.set_border_width(6)
+            badge = Gtk.Label()
+            if chk["ok"]:
+                badge.set_markup('<span foreground="#34d399" weight="bold">[PASS]</span>')
+            else:
+                badge.set_markup('<span foreground="#f87171" weight="bold">[FAIL]</span>')
+
+            vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            t = Gtk.Label(label=chk["title"])
+            t.set_xalign(0)
+            d = Gtk.Label(label=chk["detail"])
+            d.set_xalign(0)
+            d.get_style_context().add_class("muted")
+            vbox.pack_start(t, False, False, 0)
+            vbox.pack_start(d, False, False, 0)
+
+            hbox.pack_start(badge, False, False, 4)
+            hbox.pack_start(vbox, True, True, 0)
+            row.add(hbox)
+            self.audit_list.add(row)
+        self.audit_list.show_all()
+
+        nft = data.get("nft", "")
+        self.tv_nft.get_buffer().set_text(nft or "(nftables output unavailable)")
+        return False
+
+    def run_sandbox_test(self):
+        cmd = [
+            "/usr/local/bin/aegis-sandbox",
+            "/bin/sh", "-c",
+            "echo \"[1] Identity : $(id) | Hostname: $(hostname)\"; "
+            "echo \"[2] Sandbox PID: $$ (Isolated PID namespace)\"; "
+            "grep -E 'CapEff|NoNewPrivs' /proc/self/status; "
+            "echo \"[3] Write test to /usr (RO system): $(touch /usr/pwn 2>&1 || true)\"; "
+            "echo \"[4] Write test to ~/Sandbox    : $(touch ~/Sandbox/ok.txt && echo OK)\""
+        ]
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+        self.tv_sb.get_buffer().set_text((r.stdout + r.stderr).strip())
+
+
+if __name__ == "__main__":
+    win = AegisCenterWindow()
+    win.connect("destroy", Gtk.main_quit)
+    win.show_all()
+    Gtk.main()

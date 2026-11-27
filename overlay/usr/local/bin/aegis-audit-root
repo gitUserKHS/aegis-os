@@ -1,0 +1,23 @@
+#!/bin/sh
+# Strictly read-only audit helper invoked via doas by unprivileged desktop user.
+set -eu
+
+echo "===NFT==="
+nft list ruleset 2>/dev/null || true
+
+echo "===SOCKETS==="
+if command -v ss >/dev/null 2>&1; then
+    ss -tulnH 2>/dev/null || true
+else
+    netstat -tuln 2>/dev/null | tail -n +3 || true
+fi
+
+echo "===ZRAM==="
+cat /proc/swaps 2>/dev/null || true
+
+echo "===ROOTLOCK==="
+ROOT_PW=$(awk -F: '$1=="root"{print $2}' /etc/shadow 2>/dev/null || echo "")
+case "$ROOT_PW" in
+    !*|\**) echo "LOCKED" ;;
+    *) echo "UNLOCKED" ;;
+esac

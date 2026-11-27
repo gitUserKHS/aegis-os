@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <title>AegisOS 샌드박스 브라우저</title>
+</head>
+<body style="background:#0b1120;color:#e2e8f0;font-family:sans-serif;padding:24px;line-height:1.6;">
+  <h1 style="color:#38bdf8;">AegisOS v1.0 (이지스OS)</h1>
+  <p>현재 이 웹 브라우저는 <b>Bubblewrap 샌드박스</b>(<code>CapEff=0</code>, 별도 PID/IPC/UTS 네임스페이스, 읽기 전용 시스템 마운트) 내부에서 실행 중입니다.</p>
+  <ul>
+    <li><b>최적화</b>: Linux 6.6 LTS 모듈 프루닝 + zstd SquashFS + zram 압축 메모리</li>
+    <li><b>보안</b>: RO 루트 + nftables 기본 차단 + hidepid=2 + noexec /tmp + sysctl 하드닝</li>
+    <li><b>경량화</b>: Openbox + tint2 + musl/BusyBox 기반 초고속 부팅 데스크톱</li>
+  </ul>
+</body>
+</html>

@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=웹 브라우저 (샌드박스)
+Exec=/usr/local/bin/aegis-sandbox dillo /usr/share/aegis/welcome.html
+Icon=/usr/share/pixmaps/aegis-browser.png
+Categories=Network;

@@ -1,0 +1,17 @@
+configuration {
+    modi: "drun,run";
+    font: "NanumGothic 11";
+    show-icons: true;
+    display-drun: "실행";
+    display-run: "명령";
+}
+* {
+    background: #0f172a;
+    foreground: #e2e8f0;
+    border-color: #3b82f6;
+}
+window {
+    border: 2px;
+    padding: 12px;
+    width: 420px;
+}

@@ -1,0 +1,10 @@
+# Ignore large compiled disk images (attached to GitHub Releases instead)
+build/*
+!build/build-report.txt
+
+assets/
+__pycache__/
+*.py[cod]
+*.log
+*.ppm
+*.tmp

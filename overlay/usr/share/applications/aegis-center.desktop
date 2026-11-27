@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Aegis 보안·최적화 센터
+Exec=/usr/local/bin/aegis-center
+Icon=/usr/share/pixmaps/aegis-center.png
+Categories=System;

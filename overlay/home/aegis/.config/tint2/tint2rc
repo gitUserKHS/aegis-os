@@ -1,0 +1,120 @@
+# AegisOS tint2 Panel (17.1.3)
+#-------------------------------------
+# Background 1: Panel
+rounded = 0
+border_width = 1
+border_sides = T
+background_color = #0b1120 100
+border_color = #334155 100
+background_color_hover = #0b1120 100
+border_color_hover = #334155 100
+background_color_pressed = #0b1120 100
+border_color_pressed = #334155 100
+
+# Background 2: Active task
+rounded = 4
+border_width = 1
+border_sides = TBLR
+background_color = #1e3a8a 100
+border_color = #3b82f6 100
+background_color_hover = #2563eb 100
+border_color_hover = #60a5fa 100
+background_color_pressed = #1d4ed8 100
+border_color_pressed = #60a5fa 100
+
+# Background 3: Default / Inactive task
+rounded = 4
+border_width = 1
+border_sides = TBLR
+background_color = #0f172a 100
+border_color = #334155 100
+background_color_hover = #1e293b 100
+border_color_hover = #475569 100
+background_color_pressed = #0f172a 100
+border_color_pressed = #475569 100
+
+#-------------------------------------
+# Panel
+panel_items = LTSC
+panel_size = 100% 36
+panel_margin = 0 0
+panel_padding = 8 3 8
+panel_background_id = 1
+wm_menu = 1
+panel_dock = 0
+panel_position = bottom center horizontal
+panel_layer = top
+panel_monitor = all
+panel_shrink = 0
+autohide = 0
+strut_policy = follow_size
+panel_window_name = tint2
+disable_transparency = 1
+mouse_effects = 1
+font_shadow = 0
+
+#-------------------------------------
+# Taskbar
+taskbar_mode = single_desktop
+taskbar_hide_if_empty = 0
+taskbar_padding = 6 2 6
+taskbar_background_id = 0
+taskbar_active_background_id = 0
+taskbar_name = 0
+taskbar_hide_inactive_tasks = 0
+taskbar_hide_different_monitor = 0
+taskbar_hide_different_desktop = 0
+taskbar_always_show_all_desktop_tasks = 0
+taskbar_distribute_size = 0
+taskbar_sort_order = none
+task_align = left
+
+#-------------------------------------
+# Task
+task_text = 1
+task_icon = 1
+task_centered = 0
+task_maximum_size = 210 28
+task_padding = 8 4 6
+task_tooltip = 1
+task_font = NanumGothic 10
+task_font_color = #e2e8f0 100
+task_background_id = 3
+task_active_background_id = 2
+task_iconified_background_id = 3
+mouse_left = toggle_iconify
+mouse_middle = none
+mouse_right = close
+
+#-------------------------------------
+# System tray
+systray_padding = 4 2 4
+systray_background_id = 0
+systray_sort = ascending
+systray_icon_size = 20
+systray_monitor = 1
+
+#-------------------------------------
+# Launcher
+launcher_padding = 6 2 8
+launcher_background_id = 0
+launcher_icon_background_id = 0
+launcher_icon_size = 24
+launcher_icon_theme_override = 0
+launcher_tooltip = 1
+launcher_item_app = /usr/share/applications/aegis-center.desktop
+launcher_item_app = /usr/share/applications/aegis-term.desktop
+launcher_item_app = /usr/share/applications/aegis-browser.desktop
+launcher_item_app = /usr/share/applications/aegis-files.desktop
+launcher_item_app = /usr/share/applications/aegis-editor.desktop
+
+#-------------------------------------
+# Clock
+time1_format = %H:%M:%S
+time2_format = %Y-%m-%d
+time1_font = JetBrains Mono 10
+time2_font = JetBrains Mono 8
+clock_font_color = #38bdf8 100
+clock_padding = 10 2
+clock_background_id = 0
+clock_lclick_command = /usr/local/bin/aegis-center

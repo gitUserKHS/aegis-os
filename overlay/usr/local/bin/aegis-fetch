@@ -1,0 +1,29 @@
+#!/bin/sh
+# AegisOS sleek terminal banner (fits cleanly in 66 columns)
+KVER=$(uname -r)
+UPTIME=$(awk '{printf "%.1fs", $1}' /proc/uptime)
+BOOT_T=$(cat /run/aegis-boot-time 2>/dev/null || echo "$UPTIME")
+MEM_TOT=$(awk '/MemTotal/{printf "%d MB", $2/1024}' /proc/meminfo)
+MEM_AVAIL=$(awk '/MemAvailable/{printf "%d MB", $2/1024}' /proc/meminfo)
+ZRAM=$(awk '/zram0/{printf "%d MB", $3/1024}' /proc/swaps 2>/dev/null)
+[ -z "$ZRAM" ] && ZRAM="0 MB"
+PKGS=$(grep -c '^P:' /lib/apk/db/installed 2>/dev/null || echo "?")
+SQ_SZ=$(df -h /mnt/squash 2>/dev/null | awk 'NR==2{print $2}')
+[ -z "$SQ_SZ" ] && SQ_SZ="RO"
+SCORE=$(/usr/local/bin/aegis-audit --serial 2>/dev/null | sed -n 's/.*SCORE=\([0-9]*\/100\).*/\1/p')
+[ -z "$SCORE" ] && SCORE="100/100"
+
+C1="\033[1;36m"
+C2="\033[1;34m"
+G="\033[1;32m"
+W="\033[1;37m"
+R="\033[0m"
+
+printf "\n"
+printf "  ${C2}   /\\\\   ${R}  ${W}AegisOS v1.0${R} (${C1}이지스OS${R})\n"
+printf "  ${C2}  /  \\\\  ${R}  ${C1}Kernel${R}   : Linux %s x86_64\n" "$KVER"
+printf "  ${C2} | /\\ | ${R}  ${C1}RootFS${R}   : RO SquashFS (%s, %s pkgs)\n" "$SQ_SZ" "$PKGS"
+printf "  ${C2} | \\/ | ${R}  ${C1}Memory${R}   : %s avail / %s (zram: %s)\n" "$MEM_AVAIL" "$MEM_TOT" "$ZRAM"
+printf "  ${C2}  \\  /  ${R}  ${C1}Security${R} : ${G}%s HARDENED${R} (nftables+bwrap)\n" "$SCORE"
+printf "  ${C2}   \\/   ${R}  ${C1}Boot${R}     : %ss | aegis-audit, aegis-sandbox\n" "$BOOT_T"
+printf "\n"

@@ -1,0 +1,11 @@
+name: aegis-os
+services:
+  aegis-os:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: aegis-os-gui
+    ports:
+      - "6080:6080"
+      - "5900:5900"
+    restart: unless-stopped

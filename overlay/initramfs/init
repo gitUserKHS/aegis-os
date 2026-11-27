@@ -1,0 +1,60 @@
+#!/bin/sh
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+
+echo "[AEGIS-INITRAMFS] Loading storage & filesystem drivers..."
+for mod in virtio_pci virtio_blk virtio_scsi ata_piix ahci libahci ata_generic \
+           sr_mod sd_mod cdrom hv_vmbus hv_storvsc isofs squashfs overlay loop \
+           ext4 vfat nls_cp437 nls_iso8859_1 zstd_decompress; do
+    modprobe "$mod" 2>/dev/null || true
+done
+
+mkdir -p /mnt/media /mnt/squash /mnt/rw /newroot
+
+FOUND=""
+try=0
+while [ "$try" -lt 20 ]; do
+    try=$((try + 1))
+    for dev in /dev/sr* /dev/cdrom /dev/vd* /dev/sd* /dev/hd*; do
+        [ -b "$dev" ] || continue
+        if mount -o ro "$dev" /mnt/media 2>/dev/null; then
+            if [ -f /mnt/media/aegis/rootfs.squashfs ]; then
+                FOUND="$dev"
+                break
+            fi
+            umount /mnt/media 2>/dev/null || true
+        fi
+    done
+    [ -n "$FOUND" ] && break
+    sleep 1
+done
+
+if [ -z "$FOUND" ]; then
+    echo "[AEGIS-INITRAMFS] ERROR: /aegis/rootfs.squashfs not found on boot media!"
+    ls -la /dev/sr* /dev/vd* /dev/sd* /dev/hd* 2>/dev/null || true
+    exec /bin/sh
+fi
+
+echo "[AEGIS-INITRAMFS] Found immutable root image on $FOUND"
+mount -t squashfs -o ro,loop /mnt/media/aegis/rootfs.squashfs /mnt/squash
+mount -t tmpfs -o mode=0755,size=50% tmpfs /mnt/rw
+mkdir -p /mnt/rw/upper /mnt/rw/work
+
+mount -t overlay overlay \
+    -o lowerdir=/mnt/squash,upperdir=/mnt/rw/upper,workdir=/mnt/rw/work \
+    /newroot
+
+# Expose immutable RO SquashFS & media mount inside newroot for runtime integrity audit
+mkdir -p /newroot/mnt/squash /newroot/mnt/media
+mount --move /mnt/squash /newroot/mnt/squash
+mount --move /mnt/media /newroot/mnt/media
+
+mount --move /proc /newroot/proc
+mount --move /sys /newroot/sys
+mount --move /dev /newroot/dev
+
+echo "[AEGIS-INITRAMFS] Switching to hardened rootfs (/sbin/aegis-init)..."
+exec switch_root /newroot /sbin/aegis-init

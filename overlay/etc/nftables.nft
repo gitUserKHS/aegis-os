@@ -1,0 +1,22 @@
+#!/usr/sbin/nft -f
+flush ruleset
+
+table inet aegis_fw {
+    chain input {
+        type filter hook input priority 0; policy drop;
+        iifname "lo" accept
+        ct state established,related accept
+        ct state invalid drop
+        counter comment "aegis_drop_unsolicited_inbound"
+    }
+
+    chain forward {
+        type filter hook forward priority 0; policy drop;
+        counter
+    }
+
+    chain output {
+        type filter hook output priority 0; policy accept;
+        counter
+    }
+}

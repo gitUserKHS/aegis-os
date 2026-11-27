@@ -1,0 +1,56 @@
+#!/bin/sh
+# AegisOS Bubblewrap Sandbox Launcher
+# Isolates GUI and CLI apps in separate user/PID/IPC/UTS namespaces with CapEff=0.
+set -eu
+
+if [ "$#" -eq 0 ]; then
+    set -- /bin/sh
+fi
+
+SANDBOX_HOME="${HOME:-/home/aegis}/Sandbox"
+mkdir -p "$SANDBOX_HOME"
+
+USERNS_ARGS=""
+if [ "$(id -u)" -ne 0 ] && bwrap --unshare-user --ro-bind /usr /usr /bin/true 2>/dev/null; then
+    USERNS_ARGS="--unshare-user"
+fi
+
+XAUTH_FILE="${XAUTHORITY:-$HOME/.Xauthority}"
+XAUTH_BIND=""
+if [ -f "$XAUTH_FILE" ]; then
+    XAUTH_BIND="--ro-bind $XAUTH_FILE /tmp/.aegis-xauth --setenv XAUTHORITY /tmp/.aegis-xauth"
+fi
+
+X11_BIND=""
+if [ -d /tmp/.X11-unix ]; then
+    X11_BIND="--ro-bind /tmp/.X11-unix /tmp/.X11-unix"
+fi
+
+# shellcheck disable=SC2086
+exec bwrap \
+    $USERNS_ARGS \
+    --unshare-pid \
+    --unshare-ipc \
+    --unshare-uts \
+    --hostname aegis-sandbox \
+    --die-with-parent \
+    --new-session \
+    --cap-drop ALL \
+    --ro-bind /usr /usr \
+    --ro-bind /lib /lib \
+    --ro-bind /bin /bin \
+    --ro-bind /sbin /sbin \
+    --ro-bind /etc /etc \
+    --ro-bind-try /lib64 /lib64 \
+    --proc /proc \
+    --dev /dev \
+    --tmpfs /tmp \
+    --tmpfs /run \
+    --dir "$HOME" \
+    --bind "$SANDBOX_HOME" "$SANDBOX_HOME" \
+    $X11_BIND \
+    $XAUTH_BIND \
+    --setenv DISPLAY "${DISPLAY:-:0}" \
+    --setenv HOME "$SANDBOX_HOME" \
+    --chdir "$SANDBOX_HOME" \
+    -- "$@"

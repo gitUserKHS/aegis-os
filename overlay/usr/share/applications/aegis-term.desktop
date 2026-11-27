@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=터미널 (Aegis Terminal)
+Exec=lxterminal -e sh -c "/usr/local/bin/aegis-fetch; exec /bin/sh"
+Icon=/usr/share/pixmaps/aegis-term.png
+Categories=System;

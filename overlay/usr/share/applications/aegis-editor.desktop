@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=텍스트 편집기 (샌드박스)
+Exec=/usr/local/bin/aegis-sandbox mousepad
+Icon=/usr/share/pixmaps/aegis-editor.png
+Categories=Utility;

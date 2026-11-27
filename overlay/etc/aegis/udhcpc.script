@@ -1,0 +1,17 @@
+#!/bin/sh
+case "$1" in
+    deconfig)
+        ip addr flush dev "$interface" 2>/dev/null || true
+        ;;
+    bound|renew)
+        ip addr replace "$ip/$mask" dev "$interface" 2>/dev/null || true
+        if [ -n "$router" ]; then
+            ip route replace default via "$router" dev "$interface" 2>/dev/null || true
+        fi
+        : > /etc/resolv.conf
+        for dns_srv in $dns; do
+            echo "nameserver $dns_srv" >> /etc/resolv.conf
+        done
+        ;;
+esac
+exit 0

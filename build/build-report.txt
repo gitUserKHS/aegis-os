@@ -1,0 +1,13 @@
+======================================================
+  AegisOS v1.0 (Linux 6.6.142-0-lts x86_64) Build Report
+======================================================
+Installed APK Packages : 255
+vmlinuz (Kernel)       : 10.46 MiB
+initramfs.img          : 4.70 MiB
+rootfs.squashfs (zstd) : 55.89 MiB
+Bootable Hybrid ISO    : 72.00 MiB (/out/aegis-os.iso)
+Fixed VHD (Hyper-V/VB) : 72.00 MiB (/out/aegis-os.vhd)
+Security Controls      : RO-SquashFS, hidepid=2, noexec /tmp,
+                         nftables default-deny, bwrap sandbox,
+                         kptr/dmesg/bpf/yama/KASLR/PTI/slab_nomerge
+======================================================

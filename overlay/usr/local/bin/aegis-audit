@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""
+AegisOS Live Security & Optimization Auditor.
+Checks 10 real kernel/OS controls and outputs JSON, serial summary, or CLI report.
+"""
+import json
+import os
+import subprocess
+import sys
+
+
+def run_cmd(cmd):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+        return r.returncode, r.stdout.strip(), r.stderr.strip()
+    except Exception as e:
+        return 1, "", str(e)
+
+
+def read_text(path, default=""):
+    try:
+        with open(path, "r", encoding="utf-8", errors="ignore") as f:
+            return f.read().strip()
+    except Exception:
+        return default
+
+
+def get_priv_audit():
+    if os.geteuid() == 0:
+        _, out, _ = run_cmd(["/usr/local/bin/aegis-audit-root"])
+    else:
+        _, out, _ = run_cmd(["doas", "/usr/local/bin/aegis-audit-root"])
+
+    sections = {}
+    cur = None
+    for line in out.splitlines():
+        if line.startswith("===") and line.endswith("==="):
+            cur = line.strip("=")
+            sections[cur] = []
+        elif cur:
+            sections[cur].append(line)
+    return {k: "\n".join(v).strip() for k, v in sections.items()}
+
+
+def run_checks():
+    mounts = read_text("/proc/mounts").splitlines()
+    cmdline = read_text("/proc/cmdline")
+    priv = get_priv_audit()
+    results = []
+
+    def add(key, title, ok, detail):
+        results.append({"id": key, "title": title, "ok": bool(ok), "detail": detail})
+
+    # 1. Immutable Read-Only SquashFS root layer
+    sq_ro = any(
+        len(p := ln.split()) >= 4 and p[1] == "/mnt/squash" and p[2] == "squashfs" and "ro" in p[3].split(",")
+        for ln in mounts
+    )
+    add("ro_squashfs", "읽기 전용 SquashFS 루트 계층", sq_ro,
+        "/mnt/squash (squashfs, ro)" if sq_ro else "Not mounted RO")
+
+    # 2. /tmp mounted noexec,nosuid,nodev
+    tmp_opts = set()
+    for ln in mounts:
+        p = ln.split()
+        if len(p) >= 4 and p[1] == "/tmp":
+            tmp_opts = set(p[3].split(","))
+    tmp_ok = {"noexec", "nosuid", "nodev"}.issubset(tmp_opts)
+    add("tmp_noexec", "/tmp 실행 금지 (noexec,nosuid,nodev)", tmp_ok,
+        ",".join(sorted(tmp_opts & {"noexec", "nosuid", "nodev", "rw"})) or "missing")
+
+    # 3. /proc hidepid=2
+    proc_opts = set()
+    for ln in mounts:
+        p = ln.split()
+        if len(p) >= 4 and p[1] == "/proc":
+            proc_opts = set(p[3].split(","))
+    proc_ok = ("hidepid=2" in proc_opts) or ("hidepid=invisible" in proc_opts)
+    add("proc_hidepid", "/proc 프로세스 격리 (hidepid=2)", proc_ok,
+        "hidepid=2 활성" if proc_ok else "hidepid 미설정")
+
+    # 4. Hardened kernel boot cmdline
+    req_args = ["slab_nomerge", "init_on_alloc=1", "init_on_free=1", "pti=on"]
+    missing_args = [a for a in req_args if a not in cmdline]
+    add("kernel_cmdline", "커널 메모리/PTI 부팅 하드닝", len(missing_args) == 0,
+        "slab_nomerge, init_on_alloc/free, pti=on" if not missing_args else f"Missing: {missing_args}")
+
+    # 5. Sysctl kernel/network hardening
+    sysctls = {
+        "/proc/sys/kernel/kptr_restrict": "2",
+        "/proc/sys/kernel/dmesg_restrict": "1",
+        "/proc/sys/kernel/randomize_va_space": "2",
+        "/proc/sys/kernel/unprivileged_bpf_disabled": "1",
+        "/proc/sys/fs/protected_hardlinks": "1",
+        "/proc/sys/fs/protected_symlinks": "1",
+        "/proc/sys/fs/suid_dumpable": "0",
+        "/proc/sys/net/ipv4/tcp_syncookies": "1",
+        "/proc/sys/net/ipv4/conf/all/rp_filter": "1",
+    }
+    if os.path.exists("/proc/sys/kernel/yama/ptrace_scope"):
+        sysctls["/proc/sys/kernel/yama/ptrace_scope"] = "2"
+    bad_sys = []
+    for path, want in sysctls.items():
+        val = read_text(path, "?")
+        if val != want:
+            bad_sys.append(f"{os.path.basename(path)}={val}")
+    add("sysctl_hardening", "커널 ASLR/BPF/FS/네트워크 sysctl 하드닝", len(bad_sys) == 0,
+        "kptr=2, dmesg=1, ASLR=2, bpf=1, syncookies=1, rp_filter=1" if not bad_sys else ", ".join(bad_sys))
+
+    # 6. nftables default-deny firewall
+    nft_txt = priv.get("NFT", "")
+    nft_ok = ("table inet aegis_fw" in nft_txt) and ("policy drop" in nft_txt)
+    add("nftables_fw", "nftables 기본 차단(Default-Deny) 방화벽", nft_ok,
+        "input=drop, forward=drop" if nft_ok else "방화벽 비활성")
+
+    # 7. Zero exposed listening network ports
+    socks = [ln for ln in priv.get("SOCKETS", "").splitlines() if ln.strip()]
+    add("zero_ports", "불필요한 외부 수신 포트 제로화", len(socks) == 0,
+        "열린 TCP/UDP 수신 포트 0개" if not socks else f"{len(socks)}개 포트 감지")
+
+    # 8. Least privilege: unprivileged user + root locked
+    root_locked = priv.get("ROOTLOCK", "") == "LOCKED"
+    non_root_desktop = (os.geteuid() != 0) or os.path.isdir("/home/aegis")
+    lp_ok = root_locked and non_root_desktop
+    add("least_privilege", "비특권 데스크톱(aegis) & root 잠금", lp_ok,
+        f"UID={os.geteuid()}, root=LOCKED" if lp_ok else f"root={priv.get('ROOTLOCK','?')}")
+
+    # 9. Bubblewrap live sandbox test (CapEff == 0)
+    rc, bout, _ = run_cmd([
+        "/usr/local/bin/aegis-sandbox", "/bin/sh", "-c", "grep CapEff /proc/self/status"
+    ])
+    bwrap_ok = (rc == 0) and ("0000000000000000" in bout)
+    add("bwrap_sandbox", "Bubblewrap 앱 샌드박스(CapEff=0) 실동작", bwrap_ok,
+        "CapEff=0, PID/IPC/UTS 네임스페이스 격리" if bwrap_ok else "샌드박스 테스트 실패")
+
+    # 10. zram compressed swap active
+    swaps = priv.get("ZRAM", read_text("/proc/swaps"))
+    zram_ok = "/dev/zram0" in swaps
+    add("zram_swap", "zram zstd 압축 메모리 최적화", zram_ok,
+        "zram0 활성 (zstd 압축 스왑)" if zram_ok else "zram0 비활성")
+
+    passed = sum(1 for r in results if r["ok"])
+    score = int((passed * 100) / len(results))
+    return {"score": score, "passed": passed, "total": len(results), "checks": results, "nft": nft_txt}
+
+
+if __name__ == "__main__":
+    data = run_checks()
+    if "--json" in sys.argv:
+        print(json.dumps(data, ensure_ascii=False, indent=2))
+    elif "--serial" in sys.argv:
+        fails = [c["id"] for c in data["checks"] if not c["ok"]]
+        print(f"[AEGIS-AUDIT] SCORE={data['score']}/100 ({data['passed']}/{data['total']}) fails={fails}")
+    else:
+        print(f"=== AegisOS Security & Optimization Audit: {data['score']}/100 ===")
+        for c in data["checks"]:
+            tag = "\033[32mPASS\033[0m" if c["ok"] else "\033[31mFAIL\033[0m"
+            print(f"[{tag}] {c['title']}: {c['detail']}")

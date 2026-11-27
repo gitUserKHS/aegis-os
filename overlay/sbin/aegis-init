@@ -1,0 +1,111 @@
+#!/bin/sh
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+echo "[AEGIS-INIT] Booting AegisOS v1.0 hardened userspace..."
+
+# 1. Harden core virtual filesystems
+mount -o remount,hidepid=2 /proc 2>/dev/null || true
+mkdir -p /dev/pts /dev/shm /run/user/1000 /tmp /var/log /var/run /var/lib/dbus
+mount -t devpts devpts /dev/pts 2>/dev/null || true
+mount -t tmpfs -o mode=1777,nosuid,nodev,noexec tmpfs /tmp
+mount -t tmpfs -o mode=1777,nosuid,nodev,noexec tmpfs /dev/shm
+mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs /run
+mkdir -p /tmp/.X11-unix /run/user/1000
+chmod 1777 /tmp/.X11-unix
+chown 1000:1000 /run/user/1000
+chmod 700 /run/user/1000
+
+hostname aegis-os
+ip link set lo up 2>/dev/null || true
+
+# 2. Load GPU, Input, Net, zram, and nftables modules BEFORE udev settle
+modprobe zstd 2>&1 || true
+modprobe zram num_devices=1 2>&1 || modprobe zram 2>&1 || true
+for mod in bochs virtio_gpu vboxvideo hyperv_fb drm_kms_helper fbcon \
+           usbhid hid_generic evdev psmouse atkbd \
+           virtio_net e1000 e1000e hv_netvsc \
+           nf_tables nf_conntrack nft_ct nft_counter; do
+    modprobe "$mod" 2>/dev/null || true
+done
+
+udevd --daemon 2>/dev/null || true
+udevadm trigger --action=add 2>/dev/null || true
+udevadm settle --timeout=5 2>/dev/null || true
+
+# 3. Configure zram compressed swap (50% RAM, zstd)
+if [ -e /sys/block/zram0 ]; then
+    echo 1 > /sys/block/zram0/reset 2>/dev/null || true
+    echo zstd > /sys/block/zram0/comp_algorithm 2>/dev/null || \
+        echo lz4 > /sys/block/zram0/comp_algorithm 2>/dev/null || true
+    ZRAM_BYTES=$(awk '/MemTotal/{printf "%.0f", $2 * 512}' /proc/meminfo)
+    echo "$ZRAM_BYTES" > /sys/block/zram0/disksize 2>&1 || true
+    if [ ! -b /dev/zram0 ] && [ -r /sys/block/zram0/dev ]; then
+        IFS=: read -r ZMAJ ZMIN < /sys/block/zram0/dev
+        mknod /dev/zram0 b "$ZMAJ" "$ZMIN" 2>&1 || true
+    fi
+    if [ -b /dev/zram0 ]; then
+        mkswap /dev/zram0 >/dev/null 2>&1 && \
+            (swapon -p 100 /dev/zram0 2>/dev/null || swapon /dev/zram0 2>&1 || true)
+    else
+        echo "[AEGIS-INIT] WARN: /dev/zram0 block node missing"
+    fi
+else
+    echo "[AEGIS-INIT] WARN: /sys/block/zram0 missing (modules=$(ls /lib/modules/$(uname -r)/kernel/drivers/block/zram 2>/dev/null))"
+fi
+
+# 4. Apply kernel sysctl hardening & zero-trust nftables firewall
+sysctl -e -p /etc/sysctl.d/99-aegis-hardening.conf >/dev/null 2>&1 || true
+nft -f /etc/nftables.nft 2>/dev/null || true
+
+# 5. Non-blocking background DHCP for eth0 if present
+if [ -d /sys/class/net/eth0 ]; then
+    ip link set eth0 up 2>/dev/null || true
+    udhcpc -b -q -i eth0 -s /etc/aegis/udhcpc.script >/dev/null 2>&1 &
+fi
+
+# 6. Prepare D-Bus machine-id & per-boot Xauthority cookie
+dbus-uuidgen --ensure=/etc/machine-id 2>/dev/null || true
+COOKIE=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
+rm -f /run/aegis-xauth /home/aegis/.Xauthority
+xauth -f /run/aegis-xauth add :0 . "$COOKIE" 2>/dev/null || true
+cp /run/aegis-xauth /home/aegis/.Xauthority 2>/dev/null || true
+chown 1000:1000 /home/aegis/.Xauthority 2>/dev/null || true
+chmod 600 /home/aegis/.Xauthority 2>/dev/null || true
+
+# 7. Run initial live security & optimization audit to serial log
+/usr/local/bin/aegis-audit --serial
+
+# 8. Launch Xorg (TCP disabled) & unprivileged Aegis desktop session
+Xorg :0 vt1 -nolisten tcp -auth /run/aegis-xauth -noreset >/var/log/xorg.log 2>&1 &
+XORG_PID=$!
+
+X_READY=0
+i=0
+while [ "$i" -lt 40 ]; do
+    i=$((i + 1))
+    if [ -S /tmp/.X11-unix/X0 ]; then
+        X_READY=1
+        break
+    fi
+    sleep 1
+done
+
+awk '{print $1}' /proc/uptime > /run/aegis-boot-time
+
+if [ "$X_READY" = "1" ]; then
+    su -s /bin/sh aegis -c "export HOME=/home/aegis USER=aegis DISPLAY=:0 XAUTHORITY=/home/aegis/.Xauthority XDG_RUNTIME_DIR=/run/user/1000; exec /etc/aegis/xsession" >/home/aegis/.xsession.log 2>&1 &
+    BOOT_SEC=$(cat /run/aegis-boot-time)
+    echo "[AEGIS-GUI] Desktop Ready (boot=${BOOT_SEC}s)"
+else
+    echo "[AEGIS-GUI] ERROR: Xorg failed to start. Log:"
+    cat /var/log/xorg.log || true
+fi
+
+while true; do
+    sleep 5
+    if ! kill -0 "$XORG_PID" 2>/dev/null; then
+        echo "[AEGIS-INIT] Xorg exited; restarting..."
+        Xorg :0 vt1 -nolisten tcp -auth /run/aegis-xauth -noreset >/var/log/xorg.log 2>&1 &
+        XORG_PID=$!
+    fi
+done

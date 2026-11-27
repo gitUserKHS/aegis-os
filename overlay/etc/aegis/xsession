@@ -1,0 +1,35 @@
+#!/bin/sh
+export LANG=C.UTF-8
+export LC_ALL=C.UTF-8
+export GDK_BACKEND=x11
+
+# Select 1280x720 if supported by active Xorg output, else keep mode
+OUT=$(xrandr 2>/dev/null | awk '/ connected/{print $1; exit}')
+if [ -n "$OUT" ]; then
+    xrandr --output "$OUT" --mode 1280x720 2>/dev/null || xrandr --output "$OUT" --mode 1024x768 2>/dev/null || true
+fi
+
+# Ensure sandbox writable workspace exists
+mkdir -p "$HOME/Sandbox" "$HOME/Documents"
+
+# Apply wallpaper & keyboard repeat speed
+feh --no-fehbg --bg-scale /usr/share/aegis/wallpaper.png 2>/dev/null || xsetroot -solid "#0b1120"
+xset r rate 260 35 2>/dev/null || true
+
+# Start session D-Bus
+if command -v dbus-launch >/dev/null 2>&1; then
+    eval "$(dbus-launch --sh-syntax)"
+    export DBUS_SESSION_BUS_ADDRESS
+fi
+
+# Start lightweight compositor-free WM & taskbar
+openbox --config-file "$HOME/.config/openbox/rc.xml" &
+OB_PID=$!
+sleep 0.4
+G_SLICE=always-malloc tint2 -c "$HOME/.config/tint2/tint2rc" &
+
+# Launch AegisOS Security & Optimization Center + Terminal
+/usr/local/bin/aegis-center &
+lxterminal --title="Aegis Terminal" -e sh -c "/usr/local/bin/aegis-fetch; exec /bin/sh" &
+
+wait "$OB_PID"

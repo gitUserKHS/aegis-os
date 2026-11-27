@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<openbox_menu xmlns="http://openbox.org/3.4/menu">
+  <menu id="root-menu" label="AegisOS 메뉴">
+    <item label="AegisOS 보안·최적화 센터">
+      <action name="Execute"><command>/usr/local/bin/aegis-center</command></action>
+    </item>
+    <item label="터미널 (LXTerminal)">
+      <action name="Execute"><command>lxterminal -e sh -c "/usr/local/bin/aegis-fetch; exec /bin/sh"</command></action>
+    </item>
+    <item label="웹 브라우저 (샌드박스)">
+      <action name="Execute"><command>/usr/local/bin/aegis-sandbox dillo /usr/share/aegis/welcome.html</command></action>
+    </item>
+    <item label="텍스트 편집기 (샌드박스)">
+      <action name="Execute"><command>/usr/local/bin/aegis-sandbox mousepad</command></action>
+    </item>
+    <item label="파일 관리자 (PCManFM)">
+      <action name="Execute"><command>pcmanfm /home/aegis</command></action>
+    </item>
+    <item label="계산기">
+      <action name="Execute"><command>galculator</command></action>
+    </item>
+    <item label="시스템 모니터 (htop)">
+      <action name="Execute"><command>lxterminal -e htop</command></action>
+    </item>
+    <separator/>
+    <item label="앱 런처 (Rofi)">
+      <action name="Execute"><command>rofi -show drun</command></action>
+    </item>
+    <item label="재설정 (Openbox)">
+      <action name="Reconfigure"/>
+    </item>
+  </menu>
+</openbox_menu>

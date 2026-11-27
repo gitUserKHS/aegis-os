@@ -1,0 +1,42 @@
+# AegisDark Openbox Theme
+padding.width: 8
+padding.height: 5
+window.handle.width: 0
+window.client.padding.width: 0
+window.client.padding.height: 0
+border.width: 1
+window.active.border.color: #3b82f6
+window.inactive.border.color: #1e293b
+
+window.active.title.bg: flat vertical gradient
+window.active.title.bg.color: #1e3a8a
+window.active.title.bg.colorTo: #172554
+window.active.label.bg: parentrelative
+window.active.label.text.color: #f8fafc
+window.active.button.unpressed.bg: parentrelative
+window.active.button.unpressed.image.color: #e2e8f0
+window.active.button.hover.bg: flat solid
+window.active.button.hover.bg.color: #2563eb
+window.active.button.hover.image.color: #ffffff
+window.active.button.close.hover.bg: flat solid
+window.active.button.close.hover.bg.color: #dc2626
+
+window.inactive.title.bg: flat solid
+window.inactive.title.bg.color: #0f172a
+window.inactive.label.bg: parentrelative
+window.inactive.label.text.color: #64748b
+window.inactive.button.unpressed.bg: parentrelative
+window.inactive.button.unpressed.image.color: #64748b
+
+menu.border.width: 1
+menu.border.color: #3b82f6
+menu.title.bg: flat solid
+menu.title.bg.color: #1d4ed8
+menu.title.text.color: #ffffff
+menu.items.bg: flat solid
+menu.items.bg.color: #0f172a
+menu.items.text.color: #e2e8f0
+menu.items.active.bg: flat solid
+menu.items.active.bg.color: #2563eb
+menu.items.active.text.color: #ffffff
+menu.separator.color: #334155
